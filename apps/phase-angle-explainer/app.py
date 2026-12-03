@@ -323,7 +323,7 @@ elif load_type.startswith("Inductive") and xr_ratio > 0:
             f"interrupts — roughly a **{asym_factor:.2f}x asymmetry "
             f"factor** over the symmetrical current. That's the whole "
             f"reason breakers carry a separate asymmetrical interrupting "
-            f"rating (ANSI/IEEE C37.06 / C37.010): a unit sized only for "
+            f"rating (ANSI/IEEE C37.04 / C37.010): a unit sized only for "
             f"the symmetrical fault current can fail to clear a fast, "
             f"high-X/R fault even though the symmetrical rms current looks "
             f"fine on paper. Higher X/R (bigger transformers/generators, "
@@ -345,7 +345,7 @@ else:  # Capacitive
         "recovery voltage, it restrikes — and each restrike re-traps an "
         "even higher voltage, classically escalating roughly 1x -> 3x -> "
         "5x system peak across successive half-cycles. That's why "
-        "capacitor-bank switching gets its own duty rating (IEEE C37.06 "
+        "capacitor-bank switching gets its own duty rating (IEEE C37.04 "
         "'C1'/'C2' definite-purpose ratings) instead of being treated like "
         "a generic load."
     )
