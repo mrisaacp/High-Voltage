@@ -47,6 +47,18 @@ freq = st.sidebar.slider("System frequency (Hz)", 50, 60, 60)
 show_dc_offset = st.sidebar.checkbox(
     "Show DC offset / fault current decay", value=True
 )
+
+parting_cycles = st.sidebar.slider(
+    "Contact parting time (cycles after fault starts)",
+    min_value=0.5,
+    max_value=2.5,
+    value=2.0,
+    step=0.25,
+    help="How many AC cycles after the fault begins the contacts actually "
+    "start to part — sensing + relay + mechanism travel time. Real "
+    "breakers typically need 1.5-3 cycles.",
+    disabled=not (load_type.startswith("Inductive") and show_dc_offset and xr_ratio > 0),
+)
 show_cap_bank = st.sidebar.checkbox(
     "Show capacitor-bank trapped-voltage plot",
     value=(load_type.startswith("Capacitive")),
@@ -141,6 +153,66 @@ st.caption(
 )
 
 # ----------------------------------------------------------------------
+# What this actually means for the breaker
+# ----------------------------------------------------------------------
+st.subheader("What this means for the breaker")
+
+if load_type == "Resistive":
+    st.info(
+        "Voltage and current cross zero together, so there's no separation "
+        "to worry about. The breaker opens right at a current (and "
+        "voltage) zero, there's no DC offset to size an asymmetrical "
+        "rating around, and the gap's recovery voltage just follows the "
+        "source — no trapped charge, no escalation. This is the easy case."
+    )
+elif load_type.startswith("Inductive") and xr_ratio > 0:
+    if show_dc_offset:
+        t_open = parting_cycles / freq
+        zero_times = t[sign_changes]
+        later = zero_times[zero_times >= t_open]
+        t_interrupt = later[0] if len(later) else zero_times[-1]
+        i_dc0 = -I_steady[0]
+        dc_remaining = abs(i_dc0 * np.exp(-t_interrupt / tau_s))
+        asym_factor = np.sqrt(1 + 2 * dc_remaining**2)
+        st.warning(
+            f"At X/R = {xr_ratio:.1f}, the DC offset decays with a "
+            f"{tau_ms:.1f} ms time constant. If contacts don't start to "
+            f"part until {parting_cycles:.2f} cycles "
+            f"({parting_cycles / freq * 1000:.1f} ms) after the fault "
+            f"begins, the breaker still has to clear about "
+            f"**{dc_remaining * 100:.0f}% of peak AC** as leftover DC on "
+            f"top of the AC component at the moment it actually "
+            f"interrupts — roughly a **{asym_factor:.2f}x asymmetry "
+            f"factor** over the symmetrical current. That's the whole "
+            f"reason breakers carry a separate asymmetrical interrupting "
+            f"rating (ANSI/IEEE C37.06 / C37.010): a unit sized only for "
+            f"the symmetrical fault current can fail to clear a fast, "
+            f"high-X/R fault even though the symmetrical rms current looks "
+            f"fine on paper. Higher X/R (bigger transformers/generators, "
+            f"stiffer sources) and faster contact parting both push this "
+            f"number up."
+        )
+    else:
+        st.info(
+            "Turn on **Show DC offset / fault current decay** to see how "
+            "this X/R ratio translates into asymmetrical interrupting duty "
+            "— the number that actually drives breaker sizing."
+        )
+else:  # Capacitive
+    st.warning(
+        "With a leading-current load, the breaker interrupts near a "
+        "current zero and leaves the capacitor holding whatever the "
+        "source voltage was at that instant (see the plot below). If the "
+        "contact gap hasn't opened far enough to withstand the resulting "
+        "recovery voltage, it restrikes — and each restrike re-traps an "
+        "even higher voltage, classically escalating roughly 1x -> 3x -> "
+        "5x system peak across successive half-cycles. That's why "
+        "capacitor-bank switching gets its own duty rating (IEEE C37.06 "
+        "'C1'/'C2' definite-purpose ratings) instead of being treated like "
+        "a generic load."
+    )
+
+# ----------------------------------------------------------------------
 # Capacitor bank trapped-voltage plot
 # ----------------------------------------------------------------------
 if show_cap_bank:
@@ -205,6 +277,24 @@ if show_cap_bank:
         "peak system voltage for a near-ideal capacitive load. If the "
         "contacts haven't opened far enough to withstand that, you get a "
         "restrike."
+    )
+
+    st.markdown("**If the gap can't hold that — restrike voltage escalation**")
+    esc_cols = st.columns(3)
+    for col, label, mult in zip(
+        esc_cols, ["1st restrike", "2nd restrike", "3rd restrike"], [1, 3, 5]
+    ):
+        col.metric(label, f"~{mult}x peak")
+    st.caption(
+        "Classic capacitor-bank restrike escalation: each failed "
+        "interruption re-traps a higher voltage, roughly stepping up by "
+        "2x peak each time. This is the textbook pattern, not a "
+        "simulation of your specific bank — actual escalation depends on "
+        "contact travel speed, system damping, and any surge-arrester "
+        "clamping — but it's why capacitive switching duty (restrikes "
+        "assumed not to happen, by design margin) matters so much more "
+        "than it would for a resistive or inductive load of the same "
+        "current."
     )
 
 st.divider()
