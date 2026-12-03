@@ -20,9 +20,25 @@ st.caption(
     "move together."
 )
 
+ARTICLE_URL = (
+    "https://github.com/mrisaacp/High-Voltage/blob/main/"
+    "apps/phase-angle-explainer/ARTICLE.md"
+)
+ref_col, _ = st.columns([1, 3])
+with ref_col:
+    st.link_button(
+        "📄 Reference: read the companion write-up",
+        ARTICLE_URL,
+        use_container_width=True,
+    )
+
 # ----------------------------------------------------------------------
 # Sidebar controls
 # ----------------------------------------------------------------------
+st.sidebar.link_button(
+    "📄 Reference write-up", ARTICLE_URL, use_container_width=True
+)
+st.sidebar.divider()
 st.sidebar.header("Circuit controls")
 
 load_type = st.sidebar.radio(
@@ -299,6 +315,7 @@ if show_cap_bank:
 
 st.divider()
 st.caption(
-    "Companion to the short write-up on current-zero interruption, phase "
-    "angle, X/R ratio, and capacitor-bank switching."
+    f"Companion to the short write-up on current-zero interruption, phase "
+    f"angle, X/R ratio, and capacitor-bank switching: [{ARTICLE_URL}]"
+    f"({ARTICLE_URL})"
 )
