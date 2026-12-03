@@ -223,6 +223,13 @@ phasor_fig.add_trace(
     )
 )
 
+peak_gap_est = None
+if load_type.startswith("Capacitive") and xr_ratio > 0:
+    # Trapped voltage at the current-zero nearest interruption is
+    # sin(theta_rad); the gap's worst-case stress is the distance from
+    # that trapped value to the far side of the source's swing (+/-1).
+    peak_gap_est = 1.0 + abs(np.sin(theta_rad))
+
 if asym_factor is not None:
     phasor_fig.add_trace(
         go.Scatterpolar(
@@ -234,12 +241,22 @@ if asym_factor is not None:
             name="Current the VI must clear (incl. DC offset)",
         )
     )
+elif peak_gap_est is not None:
+    phasor_fig.add_trace(
+        go.Scatterpolar(
+            r=[0, peak_gap_est],
+            theta=[angle_v, angle_v],
+            mode="lines+markers",
+            marker=dict(size=[0, 12], symbol="circle"),
+            line=dict(color="#8e44ad", width=4, dash="dot"),
+            name="Peak voltage across the gap (trapped charge)",
+        )
+    )
 
+max_r = max(asym_factor or 0, peak_gap_est or 0, 1.0)
 phasor_fig.update_layout(
     polar=dict(
-        radialaxis=dict(
-            range=[0, max(1.2, (asym_factor or 1) * 1.15)], showticklabels=True
-        ),
+        radialaxis=dict(range=[0, max(1.2, max_r * 1.15)], showticklabels=True),
         angularaxis=dict(direction="counterclockwise", rotation=0),
     ),
     height=450,
@@ -259,13 +276,25 @@ if asym_factor is not None:
         "angle alone. A bigger X/R ratio or a faster parting time stretch "
         "this vector further."
     )
+elif peak_gap_est is not None:
+    st.caption(
+        "Orange = voltage, blue = current, separated by the phase angle "
+        "(dotted arc). Capacitive switching doesn't add extra *current* — "
+        "the dashed purple vector instead shows the **peak voltage across "
+        f"the open gap, {peak_gap_est:.2f}x system peak**, from the charge "
+        "trapped on the capacitor at the current zero. That's the "
+        "equivalent 'offset' stress for this load type: it lands on the "
+        "voltage the gap has to withstand, not on the current the VI "
+        "clears. The closer the phase angle gets to 90°, the closer this "
+        "stretches toward 2x."
+    )
 else:
     st.caption(
         "Orange = voltage, blue = current, separated by the phase angle "
-        "(dotted arc). For resistive loads the two overlap completely; "
-        "for inductive/capacitive loads they split apart by that angle. "
-        "Switch to an inductive load with the DC-offset option on to see "
-        "a third vector showing how much bigger the current gets."
+        "(dotted arc). For resistive loads the two overlap completely. "
+        "Switch to an inductive load with DC offset on, or a capacitive "
+        "load, to see a third vector showing where the extra stress "
+        "lands."
     )
 
 # ----------------------------------------------------------------------
