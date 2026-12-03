@@ -150,6 +150,20 @@ for idx in v_sign_changes:
     t_cross = t[idx] * 1000
     fig.add_vline(x=t_cross, line=dict(color="#e07b39", width=1, dash="dash"))
 
+# Asymmetry at the moment of interruption (inductive faults only) — computed
+# once here and reused by both the phasor diagram and the breaker-impact
+# write-up below.
+asym_factor = None
+dc_remaining = None
+if load_type.startswith("Inductive") and xr_ratio > 0 and show_dc_offset:
+    t_open = parting_cycles / freq
+    zero_times = t[sign_changes]
+    later = zero_times[zero_times >= t_open]
+    t_interrupt = later[0] if len(later) else zero_times[-1]
+    i_dc0 = -I_steady[0]
+    dc_remaining = abs(i_dc0 * np.exp(-t_interrupt / tau_s))
+    asym_factor = np.sqrt(1 + 2 * dc_remaining**2)
+
 fig.update_layout(
     xaxis_title="Time (ms)",
     yaxis_title="Normalized amplitude",
@@ -169,6 +183,92 @@ st.caption(
 )
 
 # ----------------------------------------------------------------------
+# Phasor (vector) diagram
+# ----------------------------------------------------------------------
+st.subheader("Voltage and current as vectors")
+
+angle_v = 0.0
+angle_i = -theta_deg  # lagging (inductive) rotates behind V; leading ahead
+
+phasor_fig = go.Figure()
+phasor_fig.add_trace(
+    go.Scatterpolar(
+        r=[0, 1],
+        theta=[angle_v, angle_v],
+        mode="lines+markers",
+        marker=dict(size=[0, 10], symbol="circle"),
+        line=dict(color="#e07b39", width=4),
+        name="Voltage (V)",
+    )
+)
+phasor_fig.add_trace(
+    go.Scatterpolar(
+        r=[0, 1],
+        theta=[angle_i, angle_i],
+        mode="lines+markers",
+        marker=dict(size=[0, 10], symbol="circle"),
+        line=dict(color="#3b7de0", width=4),
+        name="Current, steady-state (I)",
+    )
+)
+# Small arc sweeping the phase angle between the two vectors
+arc_theta = np.linspace(angle_v, angle_i, 30)
+phasor_fig.add_trace(
+    go.Scatterpolar(
+        r=[0.3] * len(arc_theta),
+        theta=arc_theta,
+        mode="lines",
+        line=dict(color="#888888", width=1, dash="dot"),
+        name=f"Phase angle ({theta_deg:+.1f} deg)",
+    )
+)
+
+if asym_factor is not None:
+    phasor_fig.add_trace(
+        go.Scatterpolar(
+            r=[0, asym_factor],
+            theta=[angle_i, angle_i],
+            mode="lines+markers",
+            marker=dict(size=[0, 12], symbol="circle"),
+            line=dict(color="#c0392b", width=4, dash="dot"),
+            name="Current the VI must clear (incl. DC offset)",
+        )
+    )
+
+phasor_fig.update_layout(
+    polar=dict(
+        radialaxis=dict(
+            range=[0, max(1.2, (asym_factor or 1) * 1.15)], showticklabels=True
+        ),
+        angularaxis=dict(direction="counterclockwise", rotation=0),
+    ),
+    height=450,
+    legend=dict(orientation="h", y=-0.15),
+    margin=dict(t=20),
+)
+st.plotly_chart(phasor_fig, use_container_width=True)
+
+if asym_factor is not None:
+    st.caption(
+        "Orange = voltage, blue = steady-state current, separated by the "
+        f"phase angle (dotted arc). The dashed red vector is the "
+        f"**same current, lengthened to {asym_factor:.2f}x** by the DC "
+        "offset still present when the contacts actually part — that "
+        "extra length is current the vacuum interrupter has to clear on "
+        "top of the symmetrical duty it was sized for from the phase "
+        "angle alone. A bigger X/R ratio or a faster parting time stretch "
+        "this vector further."
+    )
+else:
+    st.caption(
+        "Orange = voltage, blue = current, separated by the phase angle "
+        "(dotted arc). For resistive loads the two overlap completely; "
+        "for inductive/capacitive loads they split apart by that angle. "
+        "Switch to an inductive load with the DC-offset option on to see "
+        "a third vector showing how much bigger the current gets."
+    )
+
+# ----------------------------------------------------------------------
 # What this actually means for the breaker
 # ----------------------------------------------------------------------
 st.subheader("What this means for the breaker")
@@ -183,13 +283,6 @@ if load_type == "Resistive":
     )
 elif load_type.startswith("Inductive") and xr_ratio > 0:
     if show_dc_offset:
-        t_open = parting_cycles / freq
-        zero_times = t[sign_changes]
-        later = zero_times[zero_times >= t_open]
-        t_interrupt = later[0] if len(later) else zero_times[-1]
-        i_dc0 = -I_steady[0]
-        dc_remaining = abs(i_dc0 * np.exp(-t_interrupt / tau_s))
-        asym_factor = np.sqrt(1 + 2 * dc_remaining**2)
         st.warning(
             f"At X/R = {xr_ratio:.1f}, the DC offset decays with a "
             f"{tau_ms:.1f} ms time constant. If contacts don't start to "
